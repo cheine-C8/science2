@@ -1,0 +1,521 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Gas Law Equation Picker</title>
+<style>
+  :root {
+    --bg: #f4f6fb;
+    --card: #ffffff;
+    --ink: #1f2937;
+    --muted: #6b7280;
+    --line: #d9dee8;
+    --accent: #2563eb;
+    --accent-soft: #e0eaff;
+    --good: #15803d;
+    --good-soft: #dcfce7;
+    --bad: #b91c1c;
+    --bad-soft: #fee2e2;
+    --warn: #92400e;
+    --warn-soft: #fef3c7;
+    --P: #dc2626;
+    --V: #16a34a;
+    --T: #ea580c;
+    --n: #7c3aed;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    background: var(--bg);
+    color: var(--ink);
+    line-height: 1.45;
+  }
+  main { max-width: 860px; margin: 0 auto; padding: 24px 16px 60px; }
+  h1 { font-size: 1.7rem; margin: 0 0 4px; }
+  .sub { color: var(--muted); margin: 0 0 20px; }
+  .card {
+    background: var(--card);
+    border: 1px solid var(--line);
+    border-radius: 14px;
+    padding: 18px 20px;
+    margin-bottom: 16px;
+  }
+  .step-title { display: flex; align-items: center; gap: 10px; font-weight: 700; font-size: 1.1rem; margin: 0 0 10px; }
+  .num {
+    width: 28px; height: 28px; border-radius: 50%;
+    background: var(--accent); color: #fff;
+    display: inline-flex; align-items: center; justify-content: center;
+    font-size: .9rem; flex-shrink: 0;
+  }
+  .hint { color: var(--muted); font-size: .95rem; margin: 0 0 14px; }
+  .hint code { background: #eef1f6; padding: 1px 6px; border-radius: 5px; font-size: .95em; }
+
+  /* Inputs grid */
+  .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+  .col h3 { margin: 0 0 8px; font-size: .95rem; text-transform: uppercase; letter-spacing: .05em; color: var(--muted); }
+  .field { display: flex; align-items: center; gap: 10px; margin-bottom: 8px; }
+  .field label { width: 44px; font-size: 1.25rem; font-family: "Cambria Math", Cambria, Georgia, serif; font-style: italic; text-align: right; }
+  .field input {
+    flex: 1; min-width: 0;
+    font-size: 1.05rem; padding: 9px 12px;
+    border: 2px solid var(--line); border-radius: 10px;
+    outline: none; transition: border-color .15s, background .15s;
+  }
+  .field input:focus { border-color: var(--accent); }
+  .field input.unknown { border-color: var(--accent); background: var(--accent-soft); font-weight: 700; }
+  .field input.given { border-color: #a7b3c7; }
+  .field input.invalid { border-color: var(--bad); background: var(--bad-soft); }
+  .btn-row { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 10px; }
+  button {
+    font: inherit; font-weight: 600;
+    padding: 9px 16px; border-radius: 10px; border: 1px solid var(--line);
+    background: #fff; color: var(--ink); cursor: pointer;
+  }
+  button:hover { background: #f3f5f9; }
+  button.primary { background: var(--accent); color: #fff; border-color: var(--accent); }
+  button.primary:hover { background: #1d4ed8; }
+
+  /* Messages */
+  .msg { border-radius: 10px; padding: 12px 14px; margin-top: 12px; }
+  .msg.info { background: var(--accent-soft); }
+  .msg.warn { background: var(--warn-soft); color: var(--warn); }
+  .msg.bad { background: var(--bad-soft); color: var(--bad); }
+  .msg.good { background: var(--good-soft); color: var(--good); }
+
+  /* Math */
+  .m { font-family: "Cambria Math", Cambria, Georgia, serif; font-style: italic; white-space: nowrap; }
+  .m sub { font-style: normal; font-size: .7em; }
+  .m .unit { font-style: normal; font-size: .85em; }
+  .L-P { color: var(--P); } .L-V { color: var(--V); } .L-T { color: var(--T); } .L-n { color: var(--n); }
+  .frac { display: inline-flex; flex-direction: column; align-items: center; vertical-align: middle; margin: 0 3px; }
+  .frac > span { padding: 1px 4px; }
+  .frac > span:first-child { border-bottom: 1.5px solid currentColor; }
+  .eq { display: inline-flex; align-items: center; gap: 6px; }
+
+  /* Sheet replica */
+  .law { border-radius: 12px; padding: 10px 12px; margin-bottom: 8px; border: 2px solid transparent; transition: all .2s; }
+  .law .law-name { font-weight: 700; margin-bottom: 8px; display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+  .law .law-name .m { font-weight: 400; }
+  .boxes { display: flex; flex-wrap: wrap; gap: 10px; }
+  .box {
+    border: 1.5px solid #9aa3b2; padding: 6px 10px; background: #fff; font-size: 1.15rem;
+    border-radius: 4px; transition: all .2s;
+  }
+  .sheet.active .law { opacity: .3; }
+  .sheet.active .law.match { opacity: 1; background: var(--accent-soft); border-color: var(--accent); }
+  .sheet.active .law.match .box { opacity: .35; }
+  .sheet.active .law.match .box.pick {
+    opacity: 1; border: 3px solid var(--accent); box-shadow: 0 0 0 4px rgba(37,99,235,.18);
+    transform: scale(1.06);
+  }
+  .tag { display: inline-block; background: var(--accent); color: #fff; font-size: .75rem; font-weight: 700; padding: 2px 8px; border-radius: 999px; }
+
+  .big { font-size: 1.45rem; margin: 10px 0 4px; }
+  .answer-row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin-top: 10px; }
+  .answer-row input { font-size: 1.05rem; padding: 9px 12px; border: 2px solid var(--line); border-radius: 10px; width: 170px; }
+  .hidden { display: none; }
+  ol.reason { margin: 6px 0 0; padding-left: 22px; }
+  ol.reason li { margin-bottom: 4px; }
+  footer { text-align: center; color: var(--muted); font-size: .85rem; margin-top: 24px; }
+
+  @media (max-width: 620px) {
+    .grid { grid-template-columns: 1fr; }
+  }
+</style>
+</head>
+<body>
+<main>
+  <h1>Gas Law Equation Picker</h1>
+  <p class="sub">Type in what the problem gives you. This tool will help you find the right box on your Gas Law Notes.</p>
+
+  <!-- STEP 1 -->
+  <section class="card">
+    <div class="step-title"><span class="num">1</span>What does the problem give you?</div>
+    <p class="hint">
+      Type each number with its unit (like <code>2 atm</code> or <code>10 L</code>).
+      Type <code>?</code> for the one you are solving for. Leave the rest blank.
+    </p>
+    <div class="grid">
+      <div class="col">
+        <h3>Before (1)</h3>
+        <div class="field"><label for="P1"><span class="L-P">P</span><sub>1</sub></label><input id="P1" autocomplete="off" placeholder="pressure"></div>
+        <div class="field"><label for="V1"><span class="L-V">V</span><sub>1</sub></label><input id="V1" autocomplete="off" placeholder="volume"></div>
+        <div class="field"><label for="T1"><span class="L-T">T</span><sub>1</sub></label><input id="T1" autocomplete="off" placeholder="temperature"></div>
+        <div class="field"><label for="n1"><span class="L-n">n</span><sub>1</sub></label><input id="n1" autocomplete="off" placeholder="moles"></div>
+      </div>
+      <div class="col">
+        <h3>After (2)</h3>
+        <div class="field"><label for="P2"><span class="L-P">P</span><sub>2</sub></label><input id="P2" autocomplete="off" placeholder="pressure"></div>
+        <div class="field"><label for="V2"><span class="L-V">V</span><sub>2</sub></label><input id="V2" autocomplete="off" placeholder="volume"></div>
+        <div class="field"><label for="T2"><span class="L-T">T</span><sub>2</sub></label><input id="T2" autocomplete="off" placeholder="temperature"></div>
+        <div class="field"><label for="n2"><span class="L-n">n</span><sub>2</sub></label><input id="n2" autocomplete="off" placeholder="moles"></div>
+      </div>
+    </div>
+    <div class="btn-row">
+      <button class="primary" id="goBtn">Find my equation</button>
+      <button id="clearBtn">Clear</button>
+      <button id="exampleBtn">Try an example</button>
+    </div>
+    <div id="step1Msg"></div>
+  </section>
+
+  <!-- STEP 2 -->
+  <section class="card hidden" id="step2">
+    <div class="step-title"><span class="num">2</span>Which law?</div>
+    <div id="lawReason"></div>
+  </section>
+
+  <!-- STEP 3: sheet replica, always visible -->
+  <section class="card">
+    <div class="step-title"><span class="num">3</span>Find the box on your Gas Law Notes</div>
+    <p class="hint" id="sheetHint">These are the same boxes as your Gas Law Notes. After you fill in Step 1, the right one will light up.</p>
+    <div class="sheet" id="sheet"></div>
+  </section>
+
+  <!-- STEP 4 -->
+  <section class="card hidden" id="step4">
+    <div class="step-title"><span class="num">4</span>Plug in your numbers</div>
+    <p class="hint">Write this in your notebook. Multiply the top, then divide by the bottom.</p>
+    <div id="plugged"></div>
+  </section>
+
+  <!-- STEP 5 -->
+  <section class="card hidden" id="step5">
+    <div class="step-title"><span class="num">5</span>Check your answer</div>
+    <p class="hint">Do the math yourself, then type your answer. Round to 2 decimal places.</p>
+    <div class="answer-row">
+      <span class="m" id="ansLabel"></span> =
+      <input id="answer" autocomplete="off" placeholder="your answer">
+      <span id="ansUnit" class="m"></span>
+      <button class="primary" id="checkBtn">Check</button>
+      <button id="showBtn" class="hidden">Show answer</button>
+    </div>
+    <div id="checkMsg"></div>
+  </section>
+
+  <footer>Temperature must be in Kelvin (K). If you have °C, add 273.</footer>
+</main>
+
+<script>
+(function () {
+  const KEYS = ["P1", "V1", "T1", "n1", "P2", "V2", "T2", "n2"];
+  const NAMES = { P: "pressure", V: "volume", T: "temperature", n: "number of moles" };
+  const DEFAULT_UNIT = { P: "atm", V: "L", T: "K", n: "mol" };
+
+  // Each box: [unknown, numerator vars, denominator vars], exactly as on the Gas Law Notes
+  const LAWS = [
+    {
+      id: "boyle", name: "Boyle's Law", letters: ["P", "V"], inverse: true,
+      form: () => `${v("P1")}${v("V1")} = ${v("P2")}${v("V2")}`,
+      boxes: [["P1", ["P2", "V2"], ["V1"]], ["V1", ["P2", "V2"], ["P1"]], ["P2", ["P1", "V1"], ["V2"]], ["V2", ["P1", "V1"], ["P2"]]]
+    },
+    {
+      id: "charles", name: "Charles's Law", letters: ["V", "T"], inverse: false,
+      form: () => `${fr(v("V1"), v("T1"))} = ${fr(v("V2"), v("T2"))}`,
+      boxes: [["V1", ["V2", "T1"], ["T2"]], ["T1", ["V1", "T2"], ["V2"]], ["V2", ["V1", "T2"], ["T1"]], ["T2", ["V2", "T1"], ["V1"]]]
+    },
+    {
+      id: "gay", name: "Gay-Lussac's Law", letters: ["P", "T"], inverse: false,
+      form: () => `${fr(v("P1"), v("T1"))} = ${fr(v("P2"), v("T2"))}`,
+      boxes: [["P1", ["P2", "T1"], ["T2"]], ["T1", ["P1", "T2"], ["P2"]], ["P2", ["P1", "T2"], ["T1"]], ["T2", ["P2", "T1"], ["P1"]]]
+    },
+    {
+      id: "avogadro", name: "Avogadro's Law", letters: ["V", "n"], inverse: false,
+      form: () => `${fr(v("V1"), v("n1"))} = ${fr(v("V2"), v("n2"))}`,
+      boxes: [["V1", ["V2", "n1"], ["n2"]], ["n1", ["V1", "n2"], ["V2"]], ["V2", ["V1", "n2"], ["n1"]], ["n2", ["V2", "n1"], ["V1"]]]
+    }
+  ];
+
+  // ---------- rendering helpers ----------
+  const $ = (id) => document.getElementById(id);
+  const letterOf = (k) => k[0];
+  const idxOf = (k) => k[1];
+  function v(k) {
+    return `<span class="m"><span class="L-${letterOf(k)}">${letterOf(k)}</span><sub>${idxOf(k)}</sub></span>`;
+  }
+  function fr(top, bottom) {
+    return `<span class="frac"><span>${top}</span><span>${bottom}</span></span>`;
+  }
+  function boxHTML(b) {
+    const [unk, top, bot] = b;
+    return `<span class="eq">${v(unk)} = ${fr(top.map(v).join(""), bot.map(v).join(""))}</span>`;
+  }
+  function fmt(x) {
+    if (!isFinite(x)) return "—";
+    const r = Math.round(x * 100) / 100;
+    if (r === 0 && x !== 0) return x.toPrecision(2);
+    return r.toFixed(2);
+  }
+  function qty(val) {
+    return `<span class="m">(${val.num}<span class="unit"> ${escapeHTML(val.unit)}</span>)</span>`;
+  }
+  function escapeHTML(s) {
+    return String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+  }
+
+  function buildSheet() {
+    $("sheet").innerHTML = LAWS.map((law) => `
+      <div class="law" data-law="${law.id}">
+        <div class="law-name">${law.name} <span>(${law.form()})</span></div>
+        <div class="boxes">
+          ${law.boxes.map((b) => `<div class="box" data-unk="${b[0]}">${boxHTML(b)}</div>`).join("")}
+        </div>
+      </div>`).join("");
+  }
+
+  // ---------- parsing ----------
+  function parse(raw) {
+    const s = raw.trim();
+    if (!s) return { kind: "empty" };
+    if (/^(\?+|x)$/i.test(s)) return { kind: "unknown" };
+    const m = s.match(/^([-+]?(?:\d+\.?\d*|\.\d+)(?:[eE][-+]?\d+)?)\s*(.*)$/);
+    if (!m) return { kind: "invalid" };
+    return { kind: "given", num: m[1], value: parseFloat(m[1]), unit: m[2].trim() };
+  }
+
+  function readAll() {
+    const data = {};
+    KEYS.forEach((k) => {
+      const p = parse($(k).value);
+      data[k] = p;
+      const el = $(k);
+      el.classList.toggle("unknown", p.kind === "unknown");
+      el.classList.toggle("given", p.kind === "given");
+      el.classList.toggle("invalid", p.kind === "invalid");
+    });
+    return data;
+  }
+
+  function msg(el, cls, html) {
+    $(el).innerHTML = `<div class="msg ${cls}">${html}</div>`;
+  }
+
+  function resetDownstream() {
+    ["step2", "step4", "step5"].forEach((id) => $(id).classList.add("hidden"));
+    $("sheet").classList.remove("active");
+    document.querySelectorAll(".law").forEach((e) => e.classList.remove("match"));
+    document.querySelectorAll(".box").forEach((e) => e.classList.remove("pick"));
+    $("sheetHint").textContent = "These are the same boxes as your Gas Law Notes. After you fill in Step 1, the right one will light up.";
+    $("checkMsg").innerHTML = "";
+    $("answer").value = "";
+    $("showBtn").classList.add("hidden");
+    state = null;
+  }
+
+  // ---------- main logic ----------
+  let state = null;
+  let wrongTries = 0;
+
+  function analyze() {
+    resetDownstream();
+    $("step1Msg").innerHTML = "";
+    const data = readAll();
+    const filled = KEYS.filter((k) => data[k].kind !== "empty");
+    const unknowns = KEYS.filter((k) => data[k].kind === "unknown");
+    const invalid = KEYS.filter((k) => data[k].kind === "invalid");
+
+    if (invalid.length) {
+      return msg("step1Msg", "bad", `I can't read ${invalid.map(v).join(", ")}. Type a number (with a unit if you want), or <code>?</code> for the unknown.`);
+    }
+    if (!filled.length) {
+      return msg("step1Msg", "warn", "Start by typing in the values the problem gives you.");
+    }
+    if (unknowns.length === 0) {
+      return msg("step1Msg", "warn", "What are you solving for? Type <b>?</b> in that box.");
+    }
+    if (unknowns.length > 1) {
+      return msg("step1Msg", "warn", `You marked ${unknowns.map(v).join(" and ")} with ?. You can only solve for <b>one</b> thing at a time.`);
+    }
+
+    const letters = [...new Set(filled.map(letterOf))];
+    if (letters.length === 1) {
+      return msg("step1Msg", "warn", `You only have ${NAMES[letters[0]]} so far. These laws compare <b>two</b> properties of a gas. Which other property does the problem give you?`);
+    }
+    if (letters.length > 2) {
+      const lst = letters.map((L) => `<span class="m L-${L}">${L}</span>`).join(", ");
+      return msg("step1Msg", "warn", `You entered ${letters.length} different properties (${lst}). Each of these laws only uses <b>two</b>. Re-read the problem. Did you type something into the wrong box?`);
+    }
+
+    const law = LAWS.find((l) => l.letters.every((L) => letters.includes(L)));
+    if (!law) {
+      return msg("step1Msg", "bad", `There is no law on your Gas Law Notes that uses only <span class="m L-${letters[0]}">${letters[0]}</span> and <span class="m L-${letters[1]}">${letters[1]}</span>. Double-check which boxes you filled in.`);
+    }
+
+    const needed = law.letters.flatMap((L) => [L + "1", L + "2"]);
+    const missing = needed.filter((k) => data[k].kind === "empty");
+    if (missing.length) {
+      return msg("step1Msg", "warn", `You're close! ${law.name} needs 4 values. You're missing ${missing.map(v).join(", ")}.`);
+    }
+
+    // Warnings that don't stop the student
+    const warns = [];
+    ["T1", "T2"].forEach((k) => {
+      const d = data[k];
+      if (d.kind === "given" && (/c/i.test(d.unit) || d.unit.includes("°") || d.value <= 0)) {
+        warns.push(`${v(k)} looks like it isn't in Kelvin. Add 273 to a °C temperature first.`);
+      }
+    });
+    law.letters.forEach((L) => {
+      const a = data[L + "1"], b = data[L + "2"];
+      if (a.kind === "given" && b.kind === "given" && a.unit && b.unit && a.unit.toLowerCase() !== b.unit.toLowerCase()) {
+        warns.push(`${v(L + "1")} is in ${escapeHTML(a.unit)} but ${v(L + "2")} is in ${escapeHTML(b.unit)}. Both need the same unit.`);
+      }
+    });
+    if (warns.length) msg("step1Msg", "warn", warns.join("<br>"));
+
+    const unk = unknowns[0];
+    const box = law.boxes.find((b) => b[0] === unk);
+    state = { data, law, box, unk };
+    wrongTries = 0;
+    showLaw();
+    showSheet();
+    showPlugged();
+    showCheck();
+  }
+
+  function showLaw() {
+    const { law, unk } = state;
+    const [A, B] = law.letters;
+    $("lawReason").innerHTML = `
+      <ol class="reason">
+        <li>Your problem uses <b class="L-${A}">${A}</b> (${NAMES[A]}) and <b class="L-${B}">${B}</b> (${NAMES[B]}).</li>
+        <li>The law that uses <b class="L-${A}">${A}</b> and <b class="L-${B}">${B}</b> is <b>${law.name}</b>: ${law.form()}</li>
+        <li>You're solving for ${v(unk)}, so you need the box that <b>starts with ${v(unk)} =</b></li>
+      </ol>`;
+    $("step2").classList.remove("hidden");
+  }
+
+  function showSheet() {
+    const { law, unk } = state;
+    $("sheet").classList.add("active");
+    const row = document.querySelector(`.law[data-law="${law.id}"]`);
+    row.classList.add("match");
+    row.querySelector(`.box[data-unk="${unk}"]`).classList.add("pick");
+    $("sheetHint").innerHTML = `Go to the <b>${law.name}</b> row on your Gas Law Notes and use the box that starts with ${v(unk)} =`;
+  }
+
+  function unitFor(letter) {
+    const d = state.data;
+    for (const k of [letter + "1", letter + "2"]) {
+      if (d[k].kind === "given" && d[k].unit) return d[k].unit;
+    }
+    return DEFAULT_UNIT[letter];
+  }
+
+  function showPlugged() {
+    const { box, data, unk } = state;
+    const [, top, bot] = box;
+    const topVals = top.map((k) => qty(data[k])).join("");
+    const botVals = bot.map((k) => qty(data[k])).join("");
+    $("plugged").innerHTML = `
+      <div class="big">${boxHTML(box)}</div>
+      <div class="big"><span class="eq">${v(unk)} = ${fr(topVals, botVals)}</span></div>`;
+    $("step4").classList.remove("hidden");
+  }
+
+  function correctValue() {
+    const { box, data } = state;
+    const [, top, bot] = box;
+    const t = top.reduce((p, k) => p * data[k].value, 1);
+    const b = bot.reduce((p, k) => p * data[k].value, 1);
+    return t / b;
+  }
+
+  function showCheck() {
+    $("ansLabel").innerHTML = v(state.unk);
+    $("ansUnit").textContent = unitFor(letterOf(state.unk));
+    $("step5").classList.remove("hidden");
+  }
+
+  function senseCheck(ask) {
+    const { law, unk, data } = state;
+    const L = letterOf(unk);
+    const other = law.letters.find((x) => x !== L);
+    const o1 = data[other + "1"].value, o2 = data[other + "2"].value;
+    const s1 = data[other + "1"].num, s2 = data[other + "2"].num;
+    const known = L + (idxOf(unk) === "1" ? "2" : "1");
+    const rel = law.inverse
+      ? `In ${law.name}, when one goes up the other goes down.`
+      : `In ${law.name}, they go up and down together.`;
+    if (o1 === o2) {
+      return `${rel} ${NAMES[other][0].toUpperCase() + NAMES[other].slice(1)} didn't change, so ${NAMES[L]} shouldn't change either. ${v(unk)} should equal ${v(known)}.`;
+    }
+    const otherUp = o2 > o1;
+    const thisUp = law.inverse ? !otherUp : otherUp;
+    // Compare unknown to its partner
+    let bigger;
+    if (idxOf(unk) === "2") bigger = thisUp; else bigger = !thisUp;
+    return `${rel} ${NAMES[other][0].toUpperCase() + NAMES[other].slice(1)} went <b>${otherUp ? "up" : "down"}</b> (${s1} → ${s2}), so ${NAMES[L]} should go <b>${thisUp ? "up" : "down"}</b>. That means ${v(unk)} should be <b>${bigger ? "bigger" : "smaller"}</b> than ${v(known)}.${ask ? " Does your answer match?" : ""}`;
+  }
+
+  function check() {
+    if (!state) return;
+    const p = parse($("answer").value);
+    if (p.kind !== "given") {
+      return msg("checkMsg", "warn", "Type your answer as a number first.");
+    }
+    const correct = correctValue();
+    const close = Math.abs(p.value - correct) <= Math.max(0.011, Math.abs(correct) * 0.01);
+    if (close) {
+      msg("checkMsg", "good", `<b>Correct!</b> ${v(state.unk)} = ${fmt(correct)} ${escapeHTML(unitFor(letterOf(state.unk)))}<br><br><b>Does it make sense?</b> ${senseCheck(false)}`);
+      $("showBtn").classList.add("hidden");
+      return;
+    }
+    wrongTries++;
+    const { box, data } = state;
+    const [, top, bot] = box;
+    const flipped = bot.reduce((x, k) => x * data[k].value, 1) / top.reduce((x, k) => x * data[k].value, 1);
+    let tip = "Multiply the two numbers on top first. Then divide by the number on the bottom.";
+    if (Math.abs(p.value - flipped) <= Math.max(0.011, Math.abs(flipped) * 0.01)) {
+      tip = "It looks like you divided upside down. Put the <b>top</b> numbers on top of the fraction.";
+    }
+    msg("checkMsg", "bad", `<b>Not quite.</b> ${tip}<br><br>${senseCheck(true)}`);
+    if (wrongTries >= 2) $("showBtn").classList.remove("hidden");
+  }
+
+  function show() {
+    if (!state) return;
+    const correct = correctValue();
+    msg("checkMsg", "info", `${v(state.unk)} = <b>${fmt(correct)} ${escapeHTML(unitFor(letterOf(state.unk)))}</b><br>Go back to Step 4 and try it again in your notebook so you can see where it went wrong.`);
+  }
+
+  const EXAMPLES = [
+    { P1: "2 atm", V1: "10 L", P2: "7 atm", V2: "?" },
+    { V1: "15.25 L", T1: "12 K", V2: "?", T2: "1100 K" },
+    { P1: "0.5 atm", T1: "200 K", P2: "12 atm", T2: "?" },
+    { P1: "1 atm", V1: "1 L", P2: "2 atm", V2: "?" },
+    { V1: "2 L", T1: "300 K", V2: "?", T2: "450 K" },
+    { P1: "?", T1: "250 K", P2: "3 atm", T2: "500 K" }
+  ];
+  let exampleIdx = 0;
+
+  function clearAll() {
+    KEYS.forEach((k) => { $(k).value = ""; });
+    readAll();
+    $("step1Msg").innerHTML = "";
+    resetDownstream();
+  }
+
+  // ---------- wire up ----------
+  buildSheet();
+  $("goBtn").addEventListener("click", analyze);
+  $("clearBtn").addEventListener("click", clearAll);
+  $("exampleBtn").addEventListener("click", () => {
+    clearAll();
+    const ex = EXAMPLES[exampleIdx++ % EXAMPLES.length];
+    Object.entries(ex).forEach(([k, val]) => { $(k).value = val; });
+    analyze();
+  });
+  KEYS.forEach((k) => {
+    $(k).addEventListener("keydown", (e) => { if (e.key === "Enter") analyze(); });
+    $(k).addEventListener("input", () => { readAll(); });
+  });
+  $("checkBtn").addEventListener("click", check);
+  $("answer").addEventListener("keydown", (e) => { if (e.key === "Enter") check(); });
+  $("showBtn").addEventListener("click", show);
+})();
+</script>
+</body>
+</html>
