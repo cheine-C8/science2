@@ -224,6 +224,9 @@
             <div class="flex-1 w-full h-full relative overflow-hidden" id="canvasContainer">
                 <canvas id="atomCanvas" class="absolute inset-0"></canvas>
 
+                <!-- Quantum view: subshell chips -->
+                <div id="orbitalChips" class="hidden absolute bottom-16 left-4 right-4 z-10 flex flex-wrap gap-1"></div>
+
                 <!-- Nucleus view info -->
                 <div id="nucleusInfo"
                     class="absolute bottom-16 right-4 z-10 w-60 bg-white/85 dark:bg-slate-900/85 backdrop-blur-md border border-slate-200 dark:border-slate-700/50 rounded-xl shadow-lg p-4 text-xs text-slate-600 dark:text-slate-300 opacity-0 translate-y-2 pointer-events-none transition-all duration-500">
@@ -518,6 +521,8 @@
 
         function switchTab(mode) {
             viewMode = mode;
+            quantumHover = null;
+            if (typeof updateChipVisibility === 'function') updateChipVisibility();
             if (mode === 'bohr') {
                 tabBohr.className = "px-3 py-1.5 rounded-md text-xs font-semibold bg-blue-500 text-white shadow-sm transition-all";
                 tabQuantum.className = "px-3 py-1.5 rounded-md text-xs font-medium text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200 transition-all";
@@ -525,7 +530,7 @@
             } else {
                 tabQuantum.className = "px-3 py-1.5 rounded-md text-xs font-semibold bg-blue-500 text-white shadow-sm transition-all";
                 tabBohr.className = "px-3 py-1.5 rounded-md text-xs font-medium text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200 transition-all";
-                modelDesc.innerText = "Mathematical orbital shapes. Smooth gradients represent the probability density functions (|ψ|²) of s, p, d, and f orbitals.";
+                modelDesc.innerText = "Orbital shapes where electrons are likely to be found: s = sphere, p = dumbbell, d = clover, f = flower. Dashed outlines point toward you. Tap a subshell below to see it alone.";
             }
         }
 
@@ -663,6 +668,7 @@
         // --- Nucleus zoom ---
         function setZoom(on) {
             zoomTarget = on ? 1 : 0;
+            updateChipVisibility();
             if (on) dragRot = { x: 0, y: 0 };
             nucleusInfo.classList.toggle('opacity-0', !on);
             nucleusInfo.classList.toggle('translate-y-2', !on);
@@ -715,6 +721,7 @@
             elNumber.innerText = currentZ;
             elName.innerText = el.n;
             elMass.innerText = `Atomic Mass: ${el.m}`;
+            if (typeof buildOrbitalChips === 'function') buildOrbitalChips();
             const nuc = nucleonCounts(currentZ);
             elProtons.innerText = nuc.protons;
             elNeutrons.innerText = nuc.neutrons;
@@ -900,12 +907,14 @@
                 if (viewMode === 'bohr') {
                     drawBohr(cx, cy, config, time, baseR, maxRadius);
                 } else {
-                    drawQuantum(cx, cy, config);
+                    drawQuantum(cx, cy, config, maxRadius);
                 }
                 ctx.restore();
             }
 
-            drawNucleus(ncx, ncy, nucR, time, layout, protons, e);
+            if (!(viewMode === 'quantum' && quantumLayout === 'grid' && e === 0)) {
+                drawNucleus(ncx, ncy, nucR, time, layout, protons, e);
+            }
         }
 
         // Protons = Z; neutrons from the most common isotope, approximated as round(mass) - Z
@@ -1079,110 +1088,238 @@
             });
         }
 
-        // Mathematical Orbital Shapes
-        // Renders smooth gradients representing the wavefunction |ψ|²
-        // showing the characteristic shapes (s=sphere, p=dumbbell, d=clover).
-        function drawQuantum(cx, cy, config) {
+        // Orbital shapes for the Quantum Cloud view.
+        // Each occupied orbital is drawn as filled lobes with a crisp outline so the
+        // shapes stay readable when they overlap: s = sphere, p = dumbbell along x / y / z,
+        // d = four-leaf clovers (plus the dz² dumbbell-and-ring), f = six-lobed flowers.
+        // Orientations pointing "out of the screen" (z) use dashed outlines.
+        const orbitalColors = {
+            dark: { s: [56, 189, 248], p: [244, 114, 182], d: [167, 139, 250], f: [163, 230, 53] },
+            light: { s: [2, 132, 199], p: [219, 39, 119], d: [124, 58, 237], f: [77, 124, 15] },
+        };
+
+        // Lobe directions (radians) for each individual orbital of a subshell, in filling order
+        const orbitalSets = {
+            s: [{ kind: 's' }],
+            p: [
+                { lobes: [0, Math.PI] },                                         // px
+                { lobes: [Math.PI / 2, -Math.PI / 2] },                          // py
+                { lobes: [-Math.PI / 4, 3 * Math.PI / 4], depth: true, len: 0.7 }, // pz (toward viewer)
+            ],
+            d: [
+                { lobes: [1, 3, 5, 7].map(k => k * Math.PI / 4) },               // dxy
+                { lobes: [0, 2, 4, 6].map(k => k * Math.PI / 4) },               // dx²−y²
+                { lobes: [Math.PI / 2, -Math.PI / 2], ring: true },              // dz²
+                { lobes: [1, 5, 9, 13].map(k => k * Math.PI / 8), depth: true, len: 0.75 },  // dxz
+                { lobes: [3, 7, 11, 15].map(k => k * Math.PI / 8), depth: true, len: 0.75 }, // dyz
+            ],
+            f: Array.from({ length: 7 }, (_, j) => ({
+                lobes: [0, 1, 2, 3, 4, 5].map(k => k * Math.PI / 3 + j * Math.PI / 21),
+                depth: j % 2 === 1, len: j % 2 ? 0.8 : 1,
+            })),
+        };
+        const lobeWidth = { p: 0.4, d: 0.3, f: 0.22 };
+
+        // Teardrop lobe from the nucleus out along angle
+        function lobePath(cx, cy, len, angle, w) {
+            ctx.save();
+            ctx.translate(cx, cy);
+            ctx.rotate(angle - Math.PI / 2);
+            ctx.beginPath();
+            ctx.moveTo(0, 0);
+            ctx.bezierCurveTo(len * w, len * 0.2, len * w, len * 0.95, 0, len);
+            ctx.bezierCurveTo(-len * w, len * 0.95, -len * w, len * 0.2, 0, 0);
+            ctx.restore();
+        }
+
+        function occupiedOrbitals(config) {
+            return sortOrbitalsForDisplay(Object.keys(config)).filter(o => config[o] > 0);
+        }
+
+        function drawQuantum(cx, cy, config, maxRadius) {
             const isDark = document.body.classList.contains('dark');
+            const orbitals = occupiedOrbitals(config);
+            const focus = quantumHover || quantumFocus;
 
-            const scale = Math.min(cx, cy) / 10;
-
-            // Helper to get L
-            const getL = (type) => {
-                if (type === 's') return 0;
-                if (type === 'p') return 1;
-                if (type === 'd') return 2;
-                if (type === 'f') return 3;
-                return 0;
-            };
-
-            // Helper to draw a lobe (for p, d, f orbitals)
-            const drawLobe = (cx, cy, size, angle, colorStr, alpha) => {
-                ctx.save();
-                ctx.translate(cx, cy);
-                ctx.rotate(angle);
-
-                const lobeLen = size;
-                const lobeWidth = size * 0.5;
-
-                // Gradient for the lobe volume
-                const grad = ctx.createRadialGradient(0, lobeLen * 0.6, 0, 0, lobeLen * 0.6, lobeLen * 0.7);
-                grad.addColorStop(0, colorStr(alpha));
-                grad.addColorStop(1, colorStr(0));
-
-                ctx.fillStyle = grad;
-
-                ctx.beginPath();
-                ctx.ellipse(0, lobeLen * 0.5, lobeWidth, lobeLen * 0.5, 0, 0, Math.PI * 2);
-                ctx.fill();
-                ctx.restore();
-            };
-
-            // Use 'screen' (additive) blend for dark mode to make orbitals glow when stacked
-            // 'multiply' for light mode to overlay cleanly
-            ctx.globalCompositeOperation = isDark ? 'screen' : 'multiply';
-
-            // Sort orbitals by size (n) so we render roughly back to front, 
-            // though blend modes handle overlap gracefully.
-            Object.keys(config).sort((a, b) => parseInt(a) - parseInt(b)).forEach(orb => {
-                const n = parseInt(orb);
-                const type = orb.slice(-1);
-                const l = getL(type);
-
-                // Determine base color
-                let baseColor;
-                if (isDark) {
-                    if (type === 's') baseColor = [56, 189, 248]; // blue
-                    else if (type === 'p') baseColor = [244, 114, 182]; // pink
-                    else if (type === 'd') baseColor = [167, 139, 250]; // purple
-                    else baseColor = [163, 230, 53]; // lime
-                } else {
-                    if (type === 's') baseColor = [3, 105, 161];
-                    else if (type === 'p') baseColor = [190, 24, 93];
-                    else if (type === 'd') baseColor = [109, 40, 217];
-                    else baseColor = [63, 98, 18];
-                }
-
-                // Opacity
-                const alpha = isDark ? 0.4 : 0.2;
-                const colorStr = (a) => `rgba(${baseColor[0]}, ${baseColor[1]}, ${baseColor[2]}, ${a})`;
-
-                // Size scales with n. Real atoms scale ~n^2, but linear is better for 2D visualization
-                const size = n * 2.5 * scale;
-
-                if (l === 0) {
-                    // s-orbital: Sphere
-                    const grad = ctx.createRadialGradient(cx, cy, 0, cx, cy, size);
-                    grad.addColorStop(0, colorStr(alpha));
-                    grad.addColorStop(0.4, colorStr(alpha * 0.6));
-                    grad.addColorStop(1, colorStr(0));
-
-                    ctx.fillStyle = grad;
+            if (quantumLayout === 'grid') {
+                // Each subshell in its own cell, all drawn at the same size
+                const W = canvas.width, H = canvas.height;
+                // Fit between the overlays at the top (tabs, description, element card) and the chip bar
+                const cr = canvas.getBoundingClientRect();
+                const top = Math.max(90, ...[modelDesc, elementCard].map(el => el.getBoundingClientRect().bottom - cr.top + 8));
+                const bottom = orbitalChips.getBoundingClientRect().top - cr.top - 8;
+                const areaH = Math.max(60, bottom - top);
+                const k = orbitals.length;
+                const cols = Math.max(1, Math.round(Math.sqrt(k * W / areaH)));
+                const rows = Math.ceil(k / cols);
+                const cell = Math.min(W / cols, areaH / rows);
+                const ox = (W - cols * cell) / 2, oy = top + (areaH - rows * cell) / 2;
+                orbitals.forEach((orb, i) => {
+                    const x = ox + (i % cols + 0.5) * cell;
+                    const y = oy + (Math.floor(i / cols) + 0.5) * cell;
+                    const state = focus ? (focus === orb ? 'strong' : 'dim') : 'normal';
+                    drawOrbital(x, y, orb, config[orb], cell * 0.4, isDark, state, false);
+                    // tiny nucleus + label per cell
+                    ctx.globalCompositeOperation = 'source-over';
                     ctx.beginPath();
-                    ctx.arc(cx, cy, size, 0, Math.PI * 2);
+                    ctx.arc(x, y, 2.5, 0, Math.PI * 2);
+                    ctx.fillStyle = '#ef4444';
                     ctx.fill();
-                }
-                else if (l === 1) {
-                    // p-orbital: Dumbbell (2 lobes vertical for simplicity)
-                    drawLobe(cx, cy, size, 0, colorStr, alpha);       // Up
-                    drawLobe(cx, cy, size, Math.PI, colorStr, alpha); // Down
-                }
-                else if (l === 2) {
-                    // d-orbital: Clover (4 lobes in X shape)
-                    for (let k = 0; k < 4; k++) {
-                        drawLobe(cx, cy, size, (Math.PI / 4) + (k * Math.PI / 2), colorStr, alpha);
-                    }
-                }
-                else if (l === 3) {
-                    // f-orbital: Complex (Simplified to 6 lobes for 2D)
-                    for (let k = 0; k < 6; k++) {
-                        drawLobe(cx, cy, size, (k * Math.PI / 3), colorStr, alpha);
-                    }
-                }
-            });
+                    ctx.font = 'bold 12px "JetBrains Mono", monospace';
+                    ctx.textAlign = 'left';
+                    ctx.textBaseline = 'top';
+                    const [r, g, b] = orbitalColors[isDark ? 'dark' : 'light'][orb.slice(-1)];
+                    ctx.fillStyle = `rgba(${r}, ${g}, ${b}, ${state === 'dim' ? 0.35 : 1})`;
+                    ctx.fillText(`${orb}${toSuperscript(config[orb])}`, x - cell * 0.46, y - cell * 0.46);
+                });
+                ctx.globalCompositeOperation = 'source-over';
+                return;
+            }
 
-            // Restore composite operation (the nucleus is drawn by drawAtom)
+            // Overlay: sizes grow faster than n so neighbouring shells separate
+            const maxN = Math.max(...orbitals.map(o => parseInt(o)));
+            const order = [...orbitals].sort((a, b) => parseInt(b) - parseInt(a) || 'spdf'.indexOf(a.slice(-1)) - 'spdf'.indexOf(b.slice(-1)));
+            if (focus) order.push(order.splice(order.indexOf(focus), 1)[0]);
+            order.forEach(orb => {
+                const n = parseInt(orb);
+                const reach = maxRadius * 0.95 * Math.max(0.14, (n / maxN) ** 1.5);
+                const state = focus ? (focus === orb ? 'strong' : 'dim') : 'normal';
+                drawOrbital(cx, cy, orb, config[orb], reach, isDark, state, true);
+            });
             ctx.globalCompositeOperation = 'source-over';
+        }
+
+        // One subshell's orbitals around (cx, cy). state: 'normal' | 'strong' | 'dim'
+        function drawOrbital(cx, cy, orb, electrons, reach, isDark, state, labelWhenStrong) {
+            const n = parseInt(orb);
+            const type = orb.slice(-1);
+            const [r, g, b] = orbitalColors[isDark ? 'dark' : 'light'][type];
+            const col = a => `rgba(${r}, ${g}, ${b}, ${a})`;
+            const strong = state === 'strong', dim = state === 'dim';
+            const fillA = (isDark ? 0.22 : 0.13) * (dim ? 0.25 : strong ? 1.8 : 1);
+            const lineA = dim ? 0.12 : strong ? 1 : 0.75;
+            const lineW = strong ? 2 : 1.25;
+            const blend = isDark ? 'screen' : 'source-over';
+
+            if (type === 's') {
+                const grad = ctx.createRadialGradient(cx, cy, 0, cx, cy, reach);
+                grad.addColorStop(0, col(fillA * 1.4));
+                grad.addColorStop(0.7, col(fillA * 0.7));
+                grad.addColorStop(1, col(fillA * 0.2));
+                ctx.globalCompositeOperation = blend;
+                ctx.fillStyle = grad;
+                ctx.beginPath();
+                ctx.arc(cx, cy, reach, 0, Math.PI * 2);
+                ctx.fill();
+                ctx.globalCompositeOperation = 'source-over';
+                ctx.strokeStyle = col(lineA);
+                ctx.lineWidth = lineW;
+                ctx.stroke();
+                // Radial nodes: an ns orbital has n−1 spherical shells with zero density
+                if (!dim) {
+                    ctx.setLineDash([2, 4]);
+                    ctx.lineWidth = 1;
+                    ctx.strokeStyle = col(lineA * 0.5);
+                    for (let k = 1; k < n; k++) {
+                        ctx.beginPath();
+                        ctx.arc(cx, cy, reach * (k / n) ** 1.3, 0, Math.PI * 2);
+                        ctx.stroke();
+                    }
+                    ctx.setLineDash([]);
+                }
+            } else {
+                // Hund's rule: electrons spread over the orbitals before pairing
+                const set = orbitalSets[type].slice(0, Math.min(electrons, orbitalSets[type].length));
+                set.forEach(o => {
+                    const len = reach * (o.len || 1);
+                    const w = lobeWidth[type];
+                    o.lobes.forEach(angle => {
+                        const tx = cx + Math.cos(angle) * len * 0.6, ty = cy + Math.sin(angle) * len * 0.6;
+                        const grad = ctx.createRadialGradient(tx, ty, 0, tx, ty, len * 0.6);
+                        grad.addColorStop(0, col(fillA * 1.6));
+                        grad.addColorStop(1, col(fillA * 0.5));
+                        ctx.globalCompositeOperation = blend;
+                        lobePath(cx, cy, len, angle, w);
+                        ctx.fillStyle = grad;
+                        ctx.fill();
+                        ctx.globalCompositeOperation = 'source-over';
+                        ctx.setLineDash(o.depth ? [4, 3] : []);
+                        ctx.strokeStyle = col(lineA);
+                        ctx.lineWidth = lineW;
+                        ctx.stroke();
+                        ctx.setLineDash([]);
+                    });
+                    if (o.ring) {
+                        // dz² has a doughnut around its middle
+                        ctx.beginPath();
+                        ctx.ellipse(cx, cy, len * 0.42, len * 0.14, 0, 0, Math.PI * 2);
+                        ctx.fillStyle = col(fillA * 1.2);
+                        ctx.fill();
+                        ctx.strokeStyle = col(lineA);
+                        ctx.lineWidth = lineW;
+                        ctx.stroke();
+                    }
+                });
+            }
+
+            if (strong && labelWhenStrong) {
+                ctx.globalCompositeOperation = 'source-over';
+                ctx.font = 'bold 13px "JetBrains Mono", monospace';
+                ctx.textAlign = 'left';
+                ctx.textBaseline = 'middle';
+                ctx.fillStyle = col(1);
+                ctx.fillText(`${orb}${toSuperscript(electrons)}`, cx + reach * 0.72 + 6, cy - reach * 0.72 - 6);
+            }
+        }
+
+        const toSuperscript = num => String(num).split('').map(d => '⁰¹²³⁴⁵⁶⁷⁸⁹'[d]).join('');
+
+        // --- Orbital chips (Quantum view): click to isolate one subshell, hover to preview ---
+        let quantumFocus = null;
+        let quantumHover = null;
+        let quantumLayout = 'overlay'; // 'overlay' or 'grid'
+        const orbitalChips = document.getElementById('orbitalChips');
+
+        function chipClass(orb) {
+            const type = orb ? orb.slice(-1) : null;
+            const on = orb === quantumFocus || (!orb && !quantumFocus);
+            const tone = {
+                s: 'border-sky-400 text-sky-700 dark:text-sky-300', p: 'border-pink-400 text-pink-700 dark:text-pink-300',
+                d: 'border-violet-400 text-violet-700 dark:text-violet-300', f: 'border-lime-500 text-lime-700 dark:text-lime-300',
+            }[type] || 'border-slate-400 text-slate-700 dark:text-slate-200';
+            return `px-2 py-0.5 rounded-md border text-[11px] font-mono font-semibold transition-colors ${tone} ` +
+                (on ? 'bg-white dark:bg-slate-800 ring-2 ring-blue-500/60' : 'bg-white/60 dark:bg-slate-900/60 hover:bg-white dark:hover:bg-slate-800');
+        }
+
+        function buildOrbitalChips() {
+            const config = getConfiguration(currentZ);
+            const orbitals = occupiedOrbitals(config);
+            if (quantumFocus && !orbitals.includes(quantumFocus)) quantumFocus = null;
+            orbitalChips.innerHTML = '';
+
+            const layoutBtn = document.createElement('button');
+            layoutBtn.className = 'mr-2 px-2 py-0.5 rounded-md border border-slate-300 dark:border-slate-600 text-[11px] font-semibold bg-white/80 dark:bg-slate-800/80 text-slate-700 dark:text-slate-200 hover:bg-white dark:hover:bg-slate-700';
+            layoutBtn.innerText = quantumLayout === 'grid' ? 'Overlap them' : 'Side by side';
+            layoutBtn.title = quantumLayout === 'grid' ? 'Draw all orbitals on top of each other, to scale' : 'Draw each subshell in its own cell';
+            layoutBtn.addEventListener('click', () => { quantumLayout = quantumLayout === 'grid' ? 'overlay' : 'grid'; buildOrbitalChips(); });
+            orbitalChips.appendChild(layoutBtn);
+
+            [null, ...orbitals].forEach(orb => {
+                const chip = document.createElement('button');
+                chip.className = chipClass(orb);
+                chip.innerHTML = orb ? `${orb}<sup>${config[orb]}</sup>` : 'All';
+                chip.title = orb ? `Show only the ${orb} orbitals` : 'Show every occupied orbital';
+                chip.addEventListener('click', () => { quantumFocus = orb === quantumFocus ? null : orb; buildOrbitalChips(); });
+                if (orb) {
+                    chip.addEventListener('mouseenter', () => { quantumHover = orb; });
+                    chip.addEventListener('mouseleave', () => { quantumHover = null; });
+                }
+                orbitalChips.appendChild(chip);
+            });
+        }
+
+        function updateChipVisibility() {
+            orbitalChips.classList.toggle('hidden', viewMode !== 'quantum' || zoomTarget === 1);
         }
 
         // --- Animation Loop ---
