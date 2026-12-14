@@ -144,6 +144,12 @@
                         class="absolute -bottom-8 left-1/2 -translate-x-1/2 text-[10px] bg-slate-800 text-white px-2 py-1 rounded opacity-0 group-hover:opacity-100 transition-opacity whitespace-nowrap pointer-events-none z-50">Atomic
                         Number (Z)</span>
                 </div>
+
+                <button id="tableBtn" title="Pick from the periodic table (T)"
+                    class="flex items-center gap-1.5 px-3 py-1.5 whitespace-nowrap shrink-0 bg-white dark:bg-slate-900 hover:bg-blue-50 dark:hover:bg-slate-700 border border-slate-200 dark:border-slate-700 rounded-lg text-slate-600 dark:text-slate-300 text-xs font-semibold transition-colors">
+                    <i data-lucide="layout-grid" class="w-4 h-4"></i>
+                    Periodic Table
+                </button>
             </div>
 
             <!-- Theme Toggle -->
@@ -159,6 +165,21 @@
             </button>
         </div>
     </header>
+
+    <!-- Periodic Table Picker -->
+    <div id="tableModal" class="hidden fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-sm flex items-center justify-center p-4">
+        <div class="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-2xl shadow-2xl p-5 w-full max-w-5xl max-h-full overflow-auto">
+            <div class="flex items-center justify-between mb-4">
+                <h2 class="text-lg font-bold text-slate-900 dark:text-white">Choose an element</h2>
+                <button id="tableClose" title="Close (Esc)"
+                    class="p-1.5 rounded-lg text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800">
+                    <i data-lucide="x" class="w-5 h-5"></i>
+                </button>
+            </div>
+            <div id="ptGrid" class="grid gap-1" style="grid-template-columns: repeat(18, minmax(0, 1fr));"></div>
+            <div id="ptLegend" class="flex flex-wrap gap-x-4 gap-y-1 mt-4 text-[11px] text-slate-600 dark:text-slate-400"></div>
+        </div>
+    </div>
 
     <!-- Main Content -->
     <main class="flex-1 flex overflow-hidden">
@@ -187,8 +208,8 @@
             </div>
 
             <!-- Element Card (Overlay) -->
-            <div
-                class="absolute top-4 right-4 z-10 bg-white/80 dark:bg-slate-900/80 backdrop-blur-md border border-slate-200 dark:border-slate-700/50 p-4 rounded-xl shadow-lg dark:shadow-2xl min-w-[140px] text-center transition-colors duration-300">
+            <div id="elementCard" title="Click to pick another element" role="button" tabindex="0"
+                class="cursor-pointer hover:ring-2 hover:ring-blue-400/60 absolute top-4 right-4 z-10 bg-white/80 dark:bg-slate-900/80 backdrop-blur-md border border-slate-200 dark:border-slate-700/50 p-4 rounded-xl shadow-lg dark:shadow-2xl min-w-[140px] text-center transition-colors duration-300">
                 <div id="elNumber" class="text-slate-500 dark:text-slate-400 text-xs font-mono mb-1">1</div>
                 <div id="elSymbol" class="text-4xl font-bold text-slate-800 dark:text-white mb-1">H</div>
                 <div id="elName" class="text-blue-600 dark:text-blue-400 text-sm font-semibold">Hydrogen</div>
@@ -493,6 +514,104 @@
         input.addEventListener('change', (e) => updateZ(e.target.value));
         prevBtn.addEventListener('click', () => updateZ(currentZ - 1));
         nextBtn.addEventListener('click', () => updateZ(currentZ + 1));
+
+        // --- Periodic Table Picker ---
+        const tableModal = document.getElementById('tableModal');
+        const ptGrid = document.getElementById('ptGrid');
+
+        const categoryStyles = {
+            'Alkali Metal': 'bg-rose-100 text-rose-900 dark:bg-rose-500/20 dark:text-rose-200',
+            'Alkaline Earth': 'bg-orange-100 text-orange-900 dark:bg-orange-500/20 dark:text-orange-200',
+            'Transition Metal': 'bg-amber-100 text-amber-900 dark:bg-amber-500/20 dark:text-amber-200',
+            'Post-transition': 'bg-teal-100 text-teal-900 dark:bg-teal-500/20 dark:text-teal-200',
+            'Metalloid': 'bg-lime-100 text-lime-900 dark:bg-lime-500/20 dark:text-lime-200',
+            'Non-metal': 'bg-sky-100 text-sky-900 dark:bg-sky-500/20 dark:text-sky-200',
+            'Halogen': 'bg-cyan-100 text-cyan-900 dark:bg-cyan-500/20 dark:text-cyan-200',
+            'Noble Gas': 'bg-violet-100 text-violet-900 dark:bg-violet-500/20 dark:text-violet-200',
+            'Lanthanide': 'bg-pink-100 text-pink-900 dark:bg-pink-500/20 dark:text-pink-200',
+            'Actinide': 'bg-fuchsia-100 text-fuchsia-900 dark:bg-fuchsia-500/20 dark:text-fuchsia-200',
+            'Unknown': 'bg-slate-100 text-slate-700 dark:bg-slate-700/40 dark:text-slate-300',
+        };
+
+        // Grid position (row, col) of element Z; lanthanides/actinides go in rows 9-10
+        function tablePosition(z) {
+            if (z === 1) return [1, 1];
+            if (z === 2) return [1, 18];
+            const periods = [[3, 10, 2], [11, 18, 3]];
+            for (const [a, b, row] of periods) {
+                if (z >= a && z <= b) return [row, z - a < 2 ? z - a + 1 : z - a + 11];
+            }
+            if (z <= 36) return [4, z - 18];
+            if (z <= 54) return [5, z - 36];
+            if (z >= 57 && z <= 71) return [9, z - 54];
+            if (z >= 89 && z <= 103) return [10, z - 86];
+            if (z <= 86) return [6, z <= 56 ? z - 54 : z - 68];
+            return [7, z <= 88 ? z - 86 : z - 100];
+        }
+
+        function buildPeriodicTable() {
+            for (let z = 1; z < elements.length; z++) {
+                const el = elements[z];
+                const [row, col] = tablePosition(z);
+                const btn = document.createElement('button');
+                btn.dataset.z = z;
+                btn.title = `${el.n} (${z})`;
+                btn.className = `pt-cell aspect-square rounded-md flex flex-col items-center justify-center leading-none hover:scale-110 hover:shadow-lg hover:z-10 transition-transform ${categoryStyles[el.c] || categoryStyles.Unknown}`;
+                btn.style.gridRow = row;
+                btn.style.gridColumn = col;
+                btn.innerHTML = `<span class="text-[9px] opacity-70">${z}</span><span class="text-sm font-bold">${el.s}</span>`;
+                btn.addEventListener('click', () => { updateZ(z); closeTable(); });
+                ptGrid.appendChild(btn);
+            }
+            // Markers showing where the f-block rows belong
+            [[6, '57–71'], [7, '89–103']].forEach(([row, label]) => {
+                const m = document.createElement('div');
+                m.className = 'aspect-square rounded-md border border-dashed border-slate-300 dark:border-slate-600 flex items-center justify-center text-[8px] text-slate-400';
+                m.style.gridRow = row;
+                m.style.gridColumn = 3;
+                m.textContent = label;
+                ptGrid.appendChild(m);
+            });
+            const gap = document.createElement('div');
+            gap.className = 'h-2';
+            gap.style.gridRow = 8;
+            ptGrid.appendChild(gap);
+
+            document.getElementById('ptLegend').innerHTML = Object.keys(categoryStyles)
+                .filter(c => c !== 'Unknown')
+                .map(c => `<span class="flex items-center gap-1.5"><span class="w-3 h-3 rounded-sm ${categoryStyles[c]}"></span>${c}</span>`)
+                .join('');
+        }
+
+        function openTable() {
+            ptGrid.querySelectorAll('.pt-cell').forEach(b => {
+                const on = parseInt(b.dataset.z) === currentZ;
+                b.classList.toggle('ring-2', on);
+                b.classList.toggle('ring-blue-500', on);
+            });
+            tableModal.classList.remove('hidden');
+            const current = ptGrid.querySelector(`[data-z="${currentZ}"]`);
+            if (current) current.focus();
+        }
+
+        function closeTable() {
+            tableModal.classList.add('hidden');
+        }
+
+        buildPeriodicTable();
+        document.getElementById('tableBtn').addEventListener('click', openTable);
+        document.getElementById('tableClose').addEventListener('click', closeTable);
+        const elementCard = document.getElementById('elementCard');
+        elementCard.addEventListener('click', openTable);
+        elementCard.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); openTable(); } });
+        tableModal.addEventListener('click', (e) => { if (e.target === tableModal) closeTable(); });
+        document.addEventListener('keydown', (e) => {
+            if (e.key === 'Escape') closeTable();
+            else if ((e.key === 't' || e.key === 'T') && !e.ctrlKey && !e.metaKey && !e.altKey &&
+                !['INPUT', 'TEXTAREA'].includes(document.activeElement.tagName)) {
+                tableModal.classList.contains('hidden') ? openTable() : closeTable();
+            }
+        });
 
         tabBohr.addEventListener('click', () => switchTab('bohr'));
         tabQuantum.addEventListener('click', () => switchTab('quantum'));
