@@ -71,7 +71,7 @@ input[type=range]{width:100%;height:44px;accent-color:var(--ink);background:tran
 <header id="hero" class="band">
  <div class="wrap">
   <h1>Phase changes of matter</h1>
-  <p class="lead">Heat it up or cool it down and watch what the particles do. Energy in breaks particles apart (<b class="hot">endothermic</b>). Energy out lets them pull back together (<b class="cold">exothermic</b>).</p>
+  <p class="lead">Heat it up or cool it down and watch what the particles do. Energy in breaks particles apart<span class="term"> (<b class="hot">endothermic</b>)</span>. Energy out lets them pull back together<span class="term"> (<b class="cold">exothermic</b>)</span>.</p>
   <div class="lab">
    <div id="rig" class="heat">
     <div class="stage">
@@ -158,8 +158,8 @@ input[type=range]{width:100%;height:44px;accent-color:var(--ink);background:tran
    </svg>
   </div>
   <div class="sum">
-   <div class="a"><h3 class="hot">Endothermic: energy absorbed</h3><p>Melting, vaporization and sublimation. Particles gain energy, break free of each other and spread out.</p></div>
-   <div class="r"><h3 class="cold">Exothermic: energy released</h3><p>Freezing, condensation and deposition. Particles lose energy, slow down and lock closer together.</p></div>
+   <div class="a"><h3 class="hot">Energy absorbed<span class="term"> (endothermic)</span></h3><p>Melting, vaporization and sublimation. Particles gain energy, break free of each other and spread out.</p></div>
+   <div class="r"><h3 class="cold">Energy released<span class="term"> (exothermic)</span></h3><p>Freezing, condensation and deposition. Particles lose energy, slow down and lock closer together.</p></div>
   </div>
  </div>
 </section>
@@ -202,6 +202,9 @@ input[type=range]{width:100%;height:44px;accent-color:var(--ink);background:tran
 .go{min-height:40px;margin-top:10px;padding:6px 14px;border-radius:999px;border:0;background:var(--ink);color:var(--bg);font-weight:700;font-size:14px}
 .cfoot{display:flex;flex-wrap:wrap;gap:8px 24px;padding:12px clamp(14px,3vw,28px);border-top:2px solid var(--line);font-size:14px;color:var(--soft)}
 .cfoot span{display:flex;align-items:center;gap:8px}
+html:not(.terms) .term{display:none!important}
+.tgl{margin-left:auto;display:flex;align-items:center;gap:6px;font-size:13px;color:var(--soft);cursor:pointer;min-height:32px}
+.tgl input{width:16px;height:16px;margin:0;accent-color:var(--ink)}
 .cfoot i{display:inline-block;width:14px;height:14px;border-radius:50%;background:radial-gradient(circle at 35% 35%,#fff,#2f86dd 45%,#1d5389)}
 /* illustrations */
 .art .loop{animation-duration:5s;animation-iteration-count:infinite;animation-timing-function:ease-in-out}
@@ -244,12 +247,12 @@ input[type=range]{width:100%;height:44px;accent-color:var(--ink);background:tran
   <div class="chead">
    <h2>Phase changes classification chart</h2>
    <div class="legend">
-    <div><span class="ar"></span><span><b>Endothermic (energy absorbed)</b><small>Energy is added to the system</small></span></div>
-    <div><span class="ar c"></span><span><b>Exothermic (energy released)</b><small>Energy is released from the system</small></span></div>
+    <div><span class="ar"></span><span><b>Energy absorbed<span class="term"> (endothermic)</span></b><small>Energy is added to the system</small></span></div>
+    <div><span class="ar c"></span><span><b>Energy released<span class="term"> (exothermic)</span></b><small>Energy is released from the system</small></span></div>
    </div>
   </div>
   <div id="grid"></div>
-  <div class="cfoot"><span><i></i> = particle (molecule)</span><span>Faster motion = more energy</span></div>
+  <div class="cfoot"><span><i></i> = particle (molecule)</span><span>Faster motion = more energy</span><label class="tgl"><input type="checkbox" id="terms"> Show endothermic / exothermic</label></div>
  </div>
 </section>
 
@@ -362,7 +365,7 @@ const grid=document.getElementById('grid');
 grid.innerHTML=C.map((c,i)=>{const k=c.a?'a':'r';return'<article class="rowc" id="c-'+c.id+'">'+
  '<div class="pic"><span class="num '+k+'">'+(i+1)+'</span><svg class="art" viewBox="0 0 160 120" role="img" aria-label="'+c.n+' example">'+ART[c.art]+'</svg></div>'+
  '<div class="txt"><h3>'+c.n+'</h3><div class="chg">'+SN[c.f]+' → '+SN[c.t]+'</div><p>'+c.ex+'</p>'+(c.go?'<button class="go" data-go="'+c.id+'">Try it in the simulator</button>':'')+'</div>'+
- '<div class="big '+k+'"><span class="ar'+(c.a?'':' c')+'"></span><span>'+(c.a?'Endothermic':'Exothermic')+'<small>'+(c.a?'Energy absorbed':'Energy released')+'</small></span></div>'+
+ '<div class="big '+k+'"><span class="ar'+(c.a?'':' c')+'"></span><span>'+(c.a?'Energy absorbed':'Energy released')+'<small class="term">'+(c.a?'Endothermic':'Exothermic')+'</small></span></div>'+
  '<div class="parts"><figure><canvas aria-label="'+LB[c.id][0]+' particles"></canvas><figcaption>'+cap(LB[c.id][0])+'</figcaption></figure><span class="ar"></span><figure><canvas aria-label="'+LB[c.id][1]+' particles"></canvas><figcaption>'+cap(LB[c.id][1])+'</figcaption></figure></div></article>'}).join('');
 const cvs=grid.querySelectorAll('canvas');
 const minis=[];C.forEach((c,i)=>[c.f,c.t].forEach((st,j)=>{const s=new Sim(cvs[i*2+j],24);s.place(st);s.T=ST[st];minis.push({s,vis:true})}));
@@ -371,6 +374,11 @@ minis.forEach(m=>io.observe(m.s.cv));
 grid.addEventListener('click',e=>{const b=e.target.closest('[data-go]');if(!b)return;const c=C.find(c=>c.id==b.dataset.go);
  E=c.go[0];flow=c.go[1];fl.value=flow;place(stateOf(E));document.getElementById('hero').scrollIntoView()});
 
+/* terms toggle */
+const tg=document.getElementById('terms');
+try{tg.checked=localStorage.getItem('pc-terms')=='1'}catch(e){}
+const setT=()=>{document.documentElement.classList.toggle('terms',tg.checked);try{localStorage.setItem('pc-terms',tg.checked?'1':'0')}catch(e){}};
+tg.onchange=setT;setT();
 /* loop */
 function resizeAll(){sim.resize();minis.forEach(m=>m.s.resize());drawCurve()}
 const ro=new ResizeObserver(resizeAll);ro.observe(document.body);
