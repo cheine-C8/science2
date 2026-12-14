@@ -193,6 +193,10 @@
                 <div id="elSymbol" class="text-4xl font-bold text-slate-800 dark:text-white mb-1">H</div>
                 <div id="elName" class="text-blue-600 dark:text-blue-400 text-sm font-semibold">Hydrogen</div>
                 <div id="elMass" class="text-slate-500 text-[10px] mt-2">Atomic Mass: 1.008</div>
+                <div class="flex justify-center gap-3 mt-2 text-xs font-mono font-semibold">
+                    <span class="text-red-500 dark:text-red-400" title="Protons = atomic number">p⁺ <span id="elProtons">1</span></span>
+                    <span class="text-slate-500 dark:text-slate-300" title="Neutrons ≈ mass number − atomic number">n⁰ <span id="elNeutrons">0</span></span>
+                </div>
             </div>
 
             <!-- Canvas Container -->
@@ -209,7 +213,11 @@
                 </div>
                 <div class="flex items-center gap-2">
                     <div class="w-3 h-3 rounded-full bg-red-500 shadow-[0_0_8px_rgba(239,68,68,0.6)]"></div>
-                    <span class="text-slate-600 dark:text-slate-300">Nucleus</span>
+                    <span class="text-slate-600 dark:text-slate-300">Proton (+)</span>
+                </div>
+                <div class="flex items-center gap-2">
+                    <div class="w-3 h-3 rounded-full bg-slate-400 shadow-[0_0_8px_rgba(148,163,184,0.6)]"></div>
+                    <span class="text-slate-600 dark:text-slate-300">Neutron (0)</span>
                 </div>
             </div>
         </section>
@@ -425,6 +433,8 @@
         const elNumber = document.getElementById('elNumber');
         const elName = document.getElementById('elName');
         const elMass = document.getElementById('elMass');
+        const elProtons = document.getElementById('elProtons');
+        const elNeutrons = document.getElementById('elNeutrons');
         const elCategory = document.getElementById('elCategory');
         const configText = document.getElementById('configText');
         const nobleConfigText = document.getElementById('nobleConfigText');
@@ -499,6 +509,9 @@
             elNumber.innerText = currentZ;
             elName.innerText = el.n;
             elMass.innerText = `Atomic Mass: ${el.m}`;
+            const nuc = nucleonCounts(currentZ);
+            elProtons.innerText = nuc.protons;
+            elNeutrons.innerText = nuc.neutrons;
             elCategory.innerText = el.c;
             sliderValueDisplay.innerText = `${el.s} (${currentZ})`;
 
@@ -644,6 +657,110 @@
             }
         }
 
+        // Protons = Z; neutrons from the most common isotope, approximated as round(mass) - Z
+        function nucleonCounts(z) {
+            const el = elements[z];
+            const massNumber = el ? Math.round(el.m) : z;
+            return { protons: z, neutrons: Math.max(0, massNumber - z) };
+        }
+
+        const MAX_DRAWN_NUCLEONS = 60;
+
+        // Draws the nucleus as a packed cluster of protons and neutrons.
+        // Returns the cluster's outer radius so shells can be placed outside it.
+        function drawNucleus(cx, cy, maxNucleusR, time) {
+            const { protons, neutrons } = nucleonCounts(currentZ);
+            const total = protons + neutrons;
+            const capped = total > MAX_DRAWN_NUCLEONS;
+            const drawn = capped ? MAX_DRAWN_NUCLEONS : total;
+            const drawnP = capped ? Math.max(1, Math.round(drawn * protons / total)) : protons;
+            const isDark = document.body.classList.contains('dark');
+
+            // Ball size: as big as possible (up to 9px) while the cluster fits in maxNucleusR
+            const r = Math.max(2.5, Math.min(9, maxNucleusR / (1.05 * Math.sqrt(drawn) + 0.5)));
+
+            // Sunflower (golden-angle) packing from the centre outward
+            const golden = Math.PI * (3 - Math.sqrt(5));
+            // Scatter protons through the cluster with a fixed pseudo-random shuffle
+            // (a regular pattern would line up with the spiral and split the cluster in halves)
+            const order = Array.from({ length: drawn }, (_, i) => i)
+                .sort((a, b) => Math.sin(a * 12.9898 + 78.233) * 43758.5453 % 1 - Math.sin(b * 12.9898 + 78.233) * 43758.5453 % 1);
+            const protonSet = new Set(order.slice(0, drawnP));
+            const balls = [];
+            for (let i = 0; i < drawn; i++) {
+                const dist = drawn === 1 ? 0 : r * 1.05 * Math.sqrt(i + 0.5) * 1.15;
+                const a = i * golden;
+                const isProton = protonSet.has(i);
+                // Gentle jiggle so the nucleus feels alive
+                const jx = Math.sin(time * 3 + i * 1.7) * r * 0.08;
+                const jy = Math.cos(time * 2.6 + i * 2.3) * r * 0.08;
+                balls.push({ x: cx + Math.cos(a) * dist + jx, y: cy + Math.sin(a) * dist + jy, dist, isProton });
+            }
+
+            // Draw outer balls first so the centre reads as the front of a sphere
+            balls.sort((a, b) => b.dist - a.dist);
+
+            // Soft glow behind the whole cluster
+            const clusterR = balls.length ? Math.max(...balls.map(b => b.dist)) + r : r;
+            const halo = ctx.createRadialGradient(cx, cy, clusterR * 0.5, cx, cy, clusterR * 1.6);
+            halo.addColorStop(0, 'rgba(239, 68, 68, 0.35)');
+            halo.addColorStop(1, 'rgba(239, 68, 68, 0)');
+            ctx.fillStyle = halo;
+            ctx.beginPath();
+            ctx.arc(cx, cy, clusterR * 1.6, 0, Math.PI * 2);
+            ctx.fill();
+
+            ctx.save();
+            balls.forEach(b => {
+                const g = ctx.createRadialGradient(b.x - r * 0.35, b.y - r * 0.35, r * 0.1, b.x, b.y, r);
+                if (b.isProton) {
+                    g.addColorStop(0, '#fca5a5');
+                    g.addColorStop(1, '#dc2626');
+                } else {
+                    g.addColorStop(0, isDark ? '#e2e8f0' : '#cbd5e1');
+                    g.addColorStop(1, '#64748b');
+                }
+                ctx.beginPath();
+                ctx.arc(b.x, b.y, r, 0, Math.PI * 2);
+                ctx.fillStyle = g;
+                ctx.fill();
+                ctx.lineWidth = 0.75;
+                ctx.strokeStyle = isDark ? 'rgba(15, 23, 42, 0.6)' : 'rgba(255, 255, 255, 0.7)';
+                ctx.stroke();
+            });
+            ctx.restore();
+
+            // Plus signs on protons when they are big enough to read
+            if (r >= 6) {
+                ctx.save();
+                ctx.strokeStyle = 'rgba(255, 255, 255, 0.85)';
+                ctx.lineWidth = 1.25;
+                balls.forEach(b => {
+                    if (!b.isProton) return;
+                    const s = r * 0.4;
+                    ctx.beginPath();
+                    ctx.moveTo(b.x - s, b.y); ctx.lineTo(b.x + s, b.y);
+                    ctx.moveTo(b.x, b.y - s); ctx.lineTo(b.x, b.y + s);
+                    ctx.stroke();
+                });
+                ctx.restore();
+            }
+
+            const outerR = clusterR;
+
+            if (capped) {
+                ctx.save();
+                ctx.font = '10px ui-monospace, monospace';
+                ctx.textAlign = 'center';
+                ctx.textBaseline = 'top';
+                ctx.fillStyle = isDark ? '#94a3b8' : '#64748b';
+                ctx.fillText(`${protons} p⁺ + ${neutrons} n⁰ (simplified)`, cx, cy + outerR + 4);
+                ctx.restore();
+            }
+
+            return outerR;
+        }
+
         function drawBohr(cx, cy, config, time) {
             // Aggregate shell data
             const shellFill = {};
@@ -653,26 +770,21 @@
                 shellFill[n] += config[orb];
             });
 
-            // Draw Nucleus
-            ctx.beginPath();
-            ctx.arc(cx, cy, 8, 0, Math.PI * 2);
-            ctx.fillStyle = '#ef4444';
-            ctx.shadowColor = '#ef4444';
-            ctx.shadowBlur = 15;
-            ctx.fill();
-            ctx.shadowBlur = 0;
-
             const shells = Object.keys(shellFill).sort((a, b) => a - b);
             const maxRadius = Math.min(cx, cy) - 20;
 
             // Fix: Ensure maxRadius is positive
             if (maxRadius <= 0) return;
 
-            const spacing = maxRadius / (shells.length + 1);
             const isDark = document.body.classList.contains('dark');
 
+            // Nucleus gets up to ~22% of the radius; shells share the rest
+            const nucleusR = drawNucleus(cx, cy, maxRadius * 0.22, time);
+            const innerR = nucleusR + 16;
+            const spacing = Math.max(8, (maxRadius - innerR) / shells.length);
+
             shells.forEach((n, index) => {
-                const radius = spacing * (index + 2);
+                const radius = innerR + spacing * (index + 0.75);
                 const electronCount = shellFill[n];
 
                 ctx.beginPath();
