@@ -223,6 +223,40 @@
             <!-- Canvas Container -->
             <div class="flex-1 w-full h-full relative overflow-hidden" id="canvasContainer">
                 <canvas id="atomCanvas" class="absolute inset-0"></canvas>
+
+                <!-- Nucleus view info -->
+                <div id="nucleusInfo"
+                    class="absolute bottom-16 right-4 z-10 w-60 bg-white/85 dark:bg-slate-900/85 backdrop-blur-md border border-slate-200 dark:border-slate-700/50 rounded-xl shadow-lg p-4 text-xs text-slate-600 dark:text-slate-300 opacity-0 translate-y-2 pointer-events-none transition-all duration-500">
+                    <div class="flex items-center gap-3 mb-3">
+                        <div class="flex items-center font-bold text-slate-900 dark:text-white leading-none">
+                            <div class="flex flex-col items-end text-[11px] font-mono mr-0.5">
+                                <span id="isoA">12</span>
+                                <span id="isoZ" class="text-red-500">6</span>
+                            </div>
+                            <span id="isoSym" class="text-3xl">C</span>
+                        </div>
+                        <div class="text-[11px] leading-snug">
+                            <span id="isoName" class="font-semibold text-slate-800 dark:text-slate-100">Carbon-12</span><br>
+                            most common isotope
+                        </div>
+                    </div>
+                    <div class="grid grid-cols-[auto_1fr_auto] gap-x-2 gap-y-1 items-center font-mono">
+                        <span class="w-3 h-3 rounded-full bg-red-500"></span><span>Protons (Z)</span><span id="nucP" class="font-bold text-red-500">6</span>
+                        <span class="w-3 h-3 rounded-full bg-slate-400"></span><span>Neutrons (N)</span><span id="nucN" class="font-bold">6</span>
+                        <span></span><span class="border-t border-slate-200 dark:border-slate-700 pt-1">Mass number (A)</span><span id="nucA" class="font-bold border-t border-slate-200 dark:border-slate-700 pt-1">12</span>
+                    </div>
+                    <p class="mt-3 text-[10px] leading-snug text-slate-500 dark:text-slate-400">
+                        Protons carry +1 charge, neutrons none; both weigh about 1 u.
+                        The real nucleus is ~100,000× smaller than the atom: a marble in a stadium.
+                    </p>
+                    <p class="mt-1 text-[10px] text-slate-400 dark:text-slate-500">Drag to rotate</p>
+                </div>
+
+                <button id="zoomBtn" title="Zoom into the nucleus (N)"
+                    class="absolute bottom-4 right-4 z-10 flex items-center gap-1.5 px-3 py-2 rounded-lg bg-white/80 dark:bg-slate-900/80 backdrop-blur-sm border border-slate-200 dark:border-slate-700 shadow-sm text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-blue-50 dark:hover:bg-slate-800 transition-colors whitespace-nowrap">
+                    <i id="zoomIcon" data-lucide="zoom-in" class="w-4 h-4"></i>
+                    <span id="zoomLabel">Zoom into nucleus</span>
+                </button>
             </div>
 
             <!-- Legend -->
@@ -429,6 +463,11 @@
         let isPaused = false;
         let animationTime = 0;
         let lastFrameTime = Date.now();
+        let zoomT = 0;          // 0 = atom view, 1 = nucleus view (animated)
+        let zoomTarget = 0;
+        let dragRot = { x: 0, y: 0 };
+        let lastNucleus = { cx: 0, cy: 0, r: 0 };
+        const nucleusInfo = document.getElementById('nucleusInfo');
 
         // --- DOM Elements ---
         const slider = document.getElementById('atomSlider');
@@ -606,12 +645,60 @@
         elementCard.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); openTable(); } });
         tableModal.addEventListener('click', (e) => { if (e.target === tableModal) closeTable(); });
         document.addEventListener('keydown', (e) => {
-            if (e.key === 'Escape') closeTable();
+            const typing = ['INPUT', 'TEXTAREA'].includes(document.activeElement.tagName);
+            if ((e.key === 'n' || e.key === 'N') && !typing && !e.ctrlKey && !e.metaKey && !e.altKey) {
+                setZoom(zoomTarget === 0);
+                return;
+            }
+            if (e.key === 'Escape') {
+                if (!tableModal.classList.contains('hidden')) closeTable();
+                else if (zoomTarget === 1) setZoom(false);
+            }
             else if ((e.key === 't' || e.key === 'T') && !e.ctrlKey && !e.metaKey && !e.altKey &&
                 !['INPUT', 'TEXTAREA'].includes(document.activeElement.tagName)) {
                 tableModal.classList.contains('hidden') ? openTable() : closeTable();
             }
         });
+
+        // --- Nucleus zoom ---
+        function setZoom(on) {
+            zoomTarget = on ? 1 : 0;
+            if (on) dragRot = { x: 0, y: 0 };
+            nucleusInfo.classList.toggle('opacity-0', !on);
+            nucleusInfo.classList.toggle('translate-y-2', !on);
+            document.getElementById('zoomLabel').innerText = on ? 'Back to atom' : 'Zoom into nucleus';
+            document.getElementById('zoomBtn').title = on ? 'Back to the whole atom (N)' : 'Zoom into the nucleus (N)';
+            document.getElementById('zoomIcon').setAttribute('data-lucide', on ? 'zoom-out' : 'zoom-in');
+            lucide.createIcons();
+        }
+        document.getElementById('zoomBtn').addEventListener('click', () => setZoom(zoomTarget === 0));
+
+        // Click the nucleus to zoom in; drag to rotate it while zoomed
+        let drag = null;
+        const overNucleus = (e) => {
+            const rect = canvas.getBoundingClientRect();
+            return Math.hypot(e.clientX - rect.left - lastNucleus.cx, e.clientY - rect.top - lastNucleus.cy) <= Math.max(lastNucleus.r, 14);
+        };
+        canvas.addEventListener('pointerdown', (e) => {
+            if (zoomTarget === 1) {
+                drag = { x: e.clientX, y: e.clientY, rot: { ...dragRot } };
+                canvas.setPointerCapture(e.pointerId);
+            } else if (overNucleus(e)) {
+                setZoom(true);
+            }
+        });
+        canvas.addEventListener('pointermove', (e) => {
+            if (drag) {
+                dragRot = {
+                    x: Math.max(-1.4, Math.min(1.4, drag.rot.x - (e.clientY - drag.y) * 0.01)),
+                    y: drag.rot.y + (e.clientX - drag.x) * 0.01,
+                };
+            }
+            canvas.style.cursor = zoomTarget === 1 ? (drag ? 'grabbing' : 'grab') : (overNucleus(e) ? 'zoom-in' : 'default');
+        });
+        const endDrag = () => { drag = null; };
+        canvas.addEventListener('pointerup', endDrag);
+        canvas.addEventListener('pointercancel', endDrag);
 
         tabBohr.addEventListener('click', () => switchTab('bohr'));
         tabQuantum.addEventListener('click', () => switchTab('quantum'));
@@ -631,6 +718,14 @@
             const nuc = nucleonCounts(currentZ);
             elProtons.innerText = nuc.protons;
             elNeutrons.innerText = nuc.neutrons;
+            const A = nuc.protons + nuc.neutrons;
+            document.getElementById('isoA').innerText = A;
+            document.getElementById('isoZ').innerText = nuc.protons;
+            document.getElementById('isoSym').innerText = el.s;
+            document.getElementById('isoName').innerText = `${el.n}-${A}`;
+            document.getElementById('nucP').innerText = nuc.protons;
+            document.getElementById('nucN').innerText = nuc.neutrons;
+            document.getElementById('nucA').innerText = A;
             elCategory.innerText = el.c;
             sliderValueDisplay.innerText = `${el.s} (${currentZ})`;
 
@@ -769,11 +864,48 @@
             const cy = canvas.height / 2;
             ctx.clearRect(0, 0, canvas.width, canvas.height);
 
-            if (viewMode === 'bohr') {
-                drawBohr(cx, cy, config, time);
-            } else {
-                drawQuantum(cx, cy, config);
+            const maxRadius = Math.min(cx, cy) - 20;
+            if (maxRadius <= 0) return;
+
+            const { protons, neutrons } = nucleonCounts(currentZ);
+            const layout = nucleusLayout(protons + neutrons);
+
+            // Nucleus size in the atom view (balls ~6px) vs. the zoomed nucleus view
+            const baseR = viewMode === 'bohr'
+                ? Math.min(maxRadius * 0.2, 6 * layout.radius)
+                : Math.min(14, 2.5 * layout.radius);
+            // Zoomed nucleus fills the space the info card leaves free:
+            // beside it on wide screens, above it on narrow ones
+            const W = canvas.width, H = canvas.height;
+            const panelW = nucleusInfo.offsetWidth + 32, panelH = nucleusInfo.offsetHeight + 80;
+            // (top 80px hold the view tabs, bottom 60px the legend)
+            const area = (W - panelW >= 300) ? [0, 80, W - panelW, H - 60] : [0, 80, W, H - panelH];
+            const zx = (area[0] + area[2]) / 2, zy = (area[1] + area[3]) / 2;
+            // /1.15 leaves room for the perspective bulge of the front nucleons
+            const fit = Math.min(area[2] - area[0], area[3] - area[1]) / 2 / 1.15 - 12;
+            const zoomR = Math.max(baseR, Math.min(fit, 34 * layout.radius));
+            const e = easeInOut(zoomT);
+            const nucR = baseR + (zoomR - baseR) * e;
+            const ncx = cx + (zx - cx) * e, ncy = cy + (zy - cy) * e;
+            lastNucleus = { cx: ncx, cy: ncy, r: nucR };
+
+            // The atom flies outward and fades as the camera zooms into the nucleus
+            if (e < 0.999) {
+                const k = nucR / baseR;
+                ctx.save();
+                ctx.globalAlpha = 1 - e;
+                ctx.translate(ncx, ncy);
+                ctx.scale(k, k);
+                ctx.translate(-cx, -cy);
+                if (viewMode === 'bohr') {
+                    drawBohr(cx, cy, config, time, baseR, maxRadius);
+                } else {
+                    drawQuantum(cx, cy, config);
+                }
+                ctx.restore();
             }
+
+            drawNucleus(ncx, ncy, nucR, time, layout, protons, e);
         }
 
         // Protons = Z; neutrons from the most common isotope, approximated as round(mass) - Z
@@ -783,104 +915,127 @@
             return { protons: z, neutrons: Math.max(0, massNumber - z) };
         }
 
-        const MAX_DRAWN_NUCLEONS = 60;
+        const easeInOut = t => t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
 
-        // Draws the nucleus as a packed cluster of protons and neutrons.
-        // Returns the cluster's outer radius so shells can be placed outside it.
-        function drawNucleus(cx, cy, maxNucleusR, time) {
-            const { protons, neutrons } = nucleonCounts(currentZ);
-            const total = protons + neutrons;
-            const capped = total > MAX_DRAWN_NUCLEONS;
-            const drawn = capped ? MAX_DRAWN_NUCLEONS : total;
-            const drawnP = capped ? Math.max(1, Math.round(drawn * protons / total)) : protons;
-            const isDark = document.body.classList.contains('dark');
+        // 3D positions for N touching unit spheres packed into a ball (face-centred cubic
+        // lattice, closest sites to the centre). Cached per nucleon count.
+        const layoutCache = new Map();
+        function nucleusLayout(n) {
+            if (layoutCache.has(n)) return layoutCache.get(n);
+            const sites = [];
+            const R = 8, s2 = Math.SQRT2;
+            for (let i = -R; i <= R; i++)
+                for (let j = -R; j <= R; j++)
+                    for (let k = -R; k <= R; k++)
+                        if ((i + j + k) % 2 === 0) sites.push([i * s2, j * s2, k * s2]);
+            // A slightly off-centre origin keeps small nuclei from looking too symmetric
+            const o = [0.31, 0.17, 0.43];
+            const d2 = p => (p[0] - o[0]) ** 2 + (p[1] - o[1]) ** 2 + (p[2] - o[2]) ** 2;
+            sites.sort((a, b) => d2(a) - d2(b));
+            const pts = sites.slice(0, Math.max(1, n));
+            const c = [0, 1, 2].map(ax => pts.reduce((sum, p) => sum + p[ax], 0) / pts.length);
+            const centred = pts.map(p => [p[0] - c[0], p[1] - c[1], p[2] - c[2]]);
+            const radius = Math.max(...centred.map(p => Math.hypot(...p))) + 1;
+            const layout = { pts: centred, radius };
+            layoutCache.set(n, layout);
+            return layout;
+        }
 
-            // Ball size: as big as possible (up to 9px) while the cluster fits in maxNucleusR
-            const r = Math.max(2.5, Math.min(9, maxNucleusR / (1.05 * Math.sqrt(drawn) + 0.5)));
-
-            // Sunflower (golden-angle) packing from the centre outward
-            const golden = Math.PI * (3 - Math.sqrt(5));
-            // Scatter protons through the cluster with a fixed pseudo-random shuffle
-            // (a regular pattern would line up with the spiral and split the cluster in halves)
-            const order = Array.from({ length: drawn }, (_, i) => i)
-                .sort((a, b) => Math.sin(a * 12.9898 + 78.233) * 43758.5453 % 1 - Math.sin(b * 12.9898 + 78.233) * 43758.5453 % 1);
-            const protonSet = new Set(order.slice(0, drawnP));
-            const balls = [];
-            for (let i = 0; i < drawn; i++) {
-                const dist = drawn === 1 ? 0 : r * 1.05 * Math.sqrt(i + 0.5) * 1.15;
-                const a = i * golden;
-                const isProton = protonSet.has(i);
-                // Gentle jiggle so the nucleus feels alive
-                const jx = Math.sin(time * 3 + i * 1.7) * r * 0.08;
-                const jy = Math.cos(time * 2.6 + i * 2.3) * r * 0.08;
-                balls.push({ x: cx + Math.cos(a) * dist + jx, y: cy + Math.sin(a) * dist + jy, dist, isProton });
+        // Which sites are protons: a fixed shuffle per element so the mix looks natural
+        function protonSites(n, protons, seed) {
+            let a = seed * 2654435761 >>> 0;
+            const rand = () => {
+                a = (a + 0x6D2B79F5) >>> 0;
+                let t = Math.imul(a ^ (a >>> 15), 1 | a);
+                t ^= t + Math.imul(t ^ (t >>> 7), 61 | t);
+                return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+            };
+            const idx = Array.from({ length: n }, (_, i) => i);
+            for (let i = n - 1; i > 0; i--) {
+                const j = Math.floor(rand() * (i + 1));
+                [idx[i], idx[j]] = [idx[j], idx[i]];
             }
+            return new Set(idx.slice(0, protons));
+        }
 
-            // Draw outer balls first so the centre reads as the front of a sphere
-            balls.sort((a, b) => b.dist - a.dist);
+        // Draws the nucleus as a slowly turning 3D ball of protons and neutrons.
+        // R is the on-screen radius; zoom (0..1) adds labels and detail.
+        function drawNucleus(cx, cy, R, time, layout, protons, zoom) {
+            const isDark = document.body.classList.contains('dark');
+            const n = layout.pts.length;
+            const isProton = protonSites(n, protons, currentZ);
+            const r = R / layout.radius; // on-screen ball radius
 
-            // Soft glow behind the whole cluster
-            const clusterR = balls.length ? Math.max(...balls.map(b => b.dist)) + r : r;
-            const halo = ctx.createRadialGradient(cx, cy, clusterR * 0.5, cx, cy, clusterR * 1.6);
-            halo.addColorStop(0, 'rgba(239, 68, 68, 0.35)');
+            const rotY = time * 0.35 + dragRot.y;
+            const rotX = -0.35 + dragRot.x;
+            const cY = Math.cos(rotY), sY = Math.sin(rotY), cX = Math.cos(rotX), sX = Math.sin(rotX);
+
+            const balls = layout.pts.map((p, i) => {
+                const x1 = p[0] * cY + p[2] * sY;
+                const z1 = -p[0] * sY + p[2] * cY;
+                const y2 = p[1] * cX - z1 * sX;
+                const z2 = p[1] * sX + z1 * cX;
+                const persp = 1 + z2 / (layout.radius * 7);
+                // depth 0 = back of the nucleus, 1 = front
+                const depth = layout.radius > 1 ? (z2 / (layout.radius - 1 || 1) + 1) / 2 : 1;
+                return { x: cx + x1 * r * persp, y: cy + y2 * r * persp, z: z2, s: r * persp, depth, proton: isProton.has(i) };
+            });
+            balls.sort((a, b) => a.z - b.z);
+
+            // Soft glow behind the nucleus
+            const halo = ctx.createRadialGradient(cx, cy, R * 0.4, cx, cy, R * 1.7);
+            halo.addColorStop(0, `rgba(239, 68, 68, ${0.3 - zoom * 0.12})`);
             halo.addColorStop(1, 'rgba(239, 68, 68, 0)');
             ctx.fillStyle = halo;
             ctx.beginPath();
-            ctx.arc(cx, cy, clusterR * 1.6, 0, Math.PI * 2);
+            ctx.arc(cx, cy, R * 1.7, 0, Math.PI * 2);
             ctx.fill();
 
-            ctx.save();
             balls.forEach(b => {
-                const g = ctx.createRadialGradient(b.x - r * 0.35, b.y - r * 0.35, r * 0.1, b.x, b.y, r);
-                if (b.isProton) {
-                    g.addColorStop(0, '#fca5a5');
-                    g.addColorStop(1, '#dc2626');
+                const g = ctx.createRadialGradient(b.x - b.s * 0.35, b.y - b.s * 0.4, b.s * 0.1, b.x, b.y, b.s);
+                if (b.proton) {
+                    g.addColorStop(0, '#fecaca');
+                    g.addColorStop(0.45, '#ef4444');
+                    g.addColorStop(1, '#991b1b');
                 } else {
-                    g.addColorStop(0, isDark ? '#e2e8f0' : '#cbd5e1');
-                    g.addColorStop(1, '#64748b');
+                    g.addColorStop(0, '#f1f5f9');
+                    g.addColorStop(0.45, '#94a3b8');
+                    g.addColorStop(1, '#475569');
                 }
                 ctx.beginPath();
-                ctx.arc(b.x, b.y, r, 0, Math.PI * 2);
+                ctx.arc(b.x, b.y, b.s, 0, Math.PI * 2);
                 ctx.fillStyle = g;
                 ctx.fill();
-                ctx.lineWidth = 0.75;
-                ctx.strokeStyle = isDark ? 'rgba(15, 23, 42, 0.6)' : 'rgba(255, 255, 255, 0.7)';
+                // Fade the back of the ball so the 3D shape reads
+                const shade = (1 - b.depth) * 0.45;
+                if (shade > 0.01) {
+                    ctx.fillStyle = isDark ? `rgba(2, 6, 23, ${shade})` : `rgba(30, 41, 59, ${shade * 0.7})`;
+                    ctx.fill();
+                }
+                ctx.lineWidth = Math.max(0.5, b.s * 0.06);
+                ctx.strokeStyle = 'rgba(15, 23, 42, 0.35)';
                 ctx.stroke();
-            });
-            ctx.restore();
 
-            // Plus signs on protons when they are big enough to read
-            if (r >= 6) {
-                ctx.save();
-                ctx.strokeStyle = 'rgba(255, 255, 255, 0.85)';
-                ctx.lineWidth = 1.25;
-                balls.forEach(b => {
-                    if (!b.isProton) return;
-                    const s = r * 0.4;
+                // Charge marks on front-facing balls when they are big enough
+                if (b.s >= 7 && b.depth > 0.35) {
+                    const m = b.s * 0.38;
+                    ctx.strokeStyle = b.proton ? 'rgba(255, 255, 255, 0.9)' : 'rgba(255, 255, 255, 0.55)';
+                    ctx.lineWidth = Math.max(1.2, b.s * 0.12);
+                    ctx.lineCap = 'round';
                     ctx.beginPath();
-                    ctx.moveTo(b.x - s, b.y); ctx.lineTo(b.x + s, b.y);
-                    ctx.moveTo(b.x, b.y - s); ctx.lineTo(b.x, b.y + s);
-                    ctx.stroke();
-                });
-                ctx.restore();
-            }
-
-            const outerR = clusterR;
-
-            if (capped) {
-                ctx.save();
-                ctx.font = '10px ui-monospace, monospace';
-                ctx.textAlign = 'center';
-                ctx.textBaseline = 'top';
-                ctx.fillStyle = isDark ? '#94a3b8' : '#64748b';
-                ctx.fillText(`${protons} p⁺ + ${neutrons} n⁰ (simplified)`, cx, cy + outerR + 4);
-                ctx.restore();
-            }
-
-            return outerR;
+                    if (b.proton) {
+                        ctx.moveTo(b.x - m, b.y); ctx.lineTo(b.x + m, b.y);
+                        ctx.moveTo(b.x, b.y - m); ctx.lineTo(b.x, b.y + m);
+                        ctx.stroke();
+                    } else if (b.s >= 14) {
+                        ctx.arc(b.x, b.y, m * 0.6, 0, Math.PI * 2);
+                        ctx.stroke();
+                    }
+                }
+            });
         }
 
-        function drawBohr(cx, cy, config, time) {
+        function drawBohr(cx, cy, config, time, nucleusR, maxRadius) {
             // Aggregate shell data
             const shellFill = {};
             Object.keys(config).forEach(orb => {
@@ -890,15 +1045,8 @@
             });
 
             const shells = Object.keys(shellFill).sort((a, b) => a - b);
-            const maxRadius = Math.min(cx, cy) - 20;
-
-            // Fix: Ensure maxRadius is positive
-            if (maxRadius <= 0) return;
-
             const isDark = document.body.classList.contains('dark');
 
-            // Nucleus gets up to ~22% of the radius; shells share the rest
-            const nucleusR = drawNucleus(cx, cy, maxRadius * 0.22, time);
             const innerR = nucleusR + 16;
             const spacing = Math.max(8, (maxRadius - innerR) / shells.length);
 
@@ -1033,17 +1181,8 @@
                 }
             });
 
-            // Restore composite operation for Nucleus
+            // Restore composite operation (the nucleus is drawn by drawAtom)
             ctx.globalCompositeOperation = 'source-over';
-
-            // Draw Nucleus
-            ctx.beginPath();
-            ctx.arc(cx, cy, 5, 0, Math.PI * 2);
-            ctx.fillStyle = '#ef4444'; // Red
-            ctx.shadowColor = '#ef4444';
-            ctx.shadowBlur = 10;
-            ctx.fill();
-            ctx.shadowBlur = 0;
         }
 
         // --- Animation Loop ---
@@ -1055,6 +1194,9 @@
             if (!isPaused) {
                 animationTime += dt;
             }
+            // Zoom eases toward its target even while paused
+            const zStep = Math.min(dt, 0.1) / 0.9;
+            zoomT = zoomTarget > zoomT ? Math.min(zoomTarget, zoomT + zStep) : Math.max(zoomTarget, zoomT - zStep);
 
             drawAtom(animationTime);
             animationFrameId = requestAnimationFrame(animate);
