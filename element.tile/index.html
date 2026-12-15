@@ -201,6 +201,8 @@
         .btn-generate:hover { background-color: #000; }
         .btn-download { background-color: #28a745; }
         .btn-download:hover { filter: brightness(1.1); }
+        .btn-copy { background-color: #6f42c1; }
+        .btn-copy:hover { filter: brightness(1.1); }
         .btn-check { background-color: var(--accent); }
         .btn-check:hover { filter: brightness(1.1); }
         .btn-solution { background-color: #6c757d; font-size: 0.9rem;} 
@@ -298,6 +300,7 @@
             
             <div class="btn-group">
                 <button class="btn-generate" onclick="findElement()">Find Element</button>
+                <button class="btn-copy" id="copyBtn" onclick="copyTile()">Copy Image</button>
                 <button class="btn-download" onclick="downloadTile()">Download PNG</button>
             </div>
             <div class="error-msg" id="errorMsg"></div>
@@ -683,10 +686,38 @@
             }
         }
 
+        function renderTileCanvas() {
+            return html2canvas(document.getElementById('elementTile'), {
+                scale: 3, useCORS: true, backgroundColor: null
+            });
+        }
+
+        function copyTile() {
+            const btn = document.getElementById('copyBtn');
+            const showStatus = (text) => {
+                btn.innerText = text;
+                clearTimeout(btn._resetTimer);
+                btn._resetTimer = setTimeout(() => { btn.innerText = "Copy Image"; }, 1800);
+            };
+
+            if (!navigator.clipboard || typeof ClipboardItem === "undefined") {
+                showStatus("Not supported");
+                return;
+            }
+
+            // Build the ClipboardItem synchronously with a Promise so Safari
+            // still treats the write as part of the click.
+            const blobPromise = renderTileCanvas().then(canvas =>
+                new Promise(resolve => canvas.toBlob(resolve, "image/png"))
+            );
+
+            navigator.clipboard.write([new ClipboardItem({ "image/png": blobPromise })])
+                .then(() => showStatus("Copied!"))
+                .catch(() => showStatus("Copy failed"));
+        }
+
         function downloadTile() {
-            html2canvas(document.getElementById('elementTile'), {
-                scale: 3, useCORS: true, backgroundColor: null 
-            }).then(canvas => {
+            renderTileCanvas().then(canvas => {
                 const a = document.createElement('a');
                 a.href = canvas.toDataURL("image/png");
                 a.download = document.getElementById('disp-name').innerText + "-Tile.png";
