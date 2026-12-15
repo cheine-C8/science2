@@ -577,6 +577,19 @@
             } while (n === current); // always show a different element
             input.value = n;
             findElement();
+
+            // Random isotope: any option, including Standard Mass
+            const isoSelect = document.getElementById('isotopeSelect');
+            isoSelect.selectedIndex = Math.floor(Math.random() * isoSelect.options.length);
+
+            // Random ion: neutral half the time (like Practice Mode), otherwise one of its ions
+            const ionSelect = document.getElementById('ionSelect');
+            const ionCount = ionSelect.options.length - 1; // option 0 is Neutral
+            ionSelect.selectedIndex = (ionCount > 0 && Math.random() < 0.5)
+                ? 1 + Math.floor(Math.random() * ionCount)
+                : 0;
+
+            updateTile();
         }
 
         function updateTile() {
