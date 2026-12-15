@@ -201,6 +201,8 @@
         .btn-generate:hover { background-color: #000; }
         .btn-download { background-color: #28a745; }
         .btn-download:hover { filter: brightness(1.1); }
+        .btn-random { background-color: #fd7e14; }
+        .btn-random:hover { filter: brightness(1.1); }
         .btn-copy { background-color: #6f42c1; }
         .btn-copy:hover { filter: brightness(1.1); }
         .btn-check { background-color: var(--accent); }
@@ -300,6 +302,7 @@
             
             <div class="btn-group">
                 <button class="btn-generate" onclick="findElement()">Find Element</button>
+                <button class="btn-random" onclick="randomElement()">Random</button>
                 <button class="btn-copy" id="copyBtn" onclick="copyTile()">Copy Image</button>
                 <button class="btn-download" onclick="downloadTile()">Download PNG</button>
             </div>
@@ -563,6 +566,17 @@
                     ionSelect.add(opt);
                 });
             }
+        }
+
+        function randomElement() {
+            const input = document.getElementById('numInput');
+            const current = parseInt(input.value);
+            let n;
+            do {
+                n = Math.floor(Math.random() * periodicTable.length) + 1;
+            } while (n === current); // always show a different element
+            input.value = n;
+            findElement();
         }
 
         function updateTile() {
